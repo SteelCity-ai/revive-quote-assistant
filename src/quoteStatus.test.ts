@@ -63,6 +63,34 @@ describe('quoteStatus', () => {
     expect(status).toEqual({ key: 'changed', label: 'CHANGED', detail: 'Local edits not saved · Portal rev 2' });
   });
 
+  it('shows unsaved changes instead of ACCEPTED after editing accepted terms', () => {
+    const quote = savedQuote();
+    const accepted: Quote = { ...quote, portal: { ...quote.portal!, status: 'ACCEPTED' } };
+    expect(quoteStatus(accepted).key).toBe('accepted');
+    const edited = { ...accepted, terms: 'Changed payment terms' };
+    expect(quoteStatus(edited)).toEqual({
+      key: 'changed', label: 'CHANGED',
+      detail: 'Local edits not saved · Portal rev 2 · customer accepted this revision',
+    });
+  });
+
+  it('shows unsaved changes instead of SUPERSEDED after editing replaced-revision content', () => {
+    const quote = savedQuote();
+    const superseded: Quote = { ...quote, portal: { ...quote.portal!, status: 'SUPERSEDED' } };
+    expect(quoteStatus(superseded).key).toBe('superseded');
+    const edited = { ...superseded, exclusions: 'Added exclusion' };
+    expect(quoteStatus(edited)).toEqual({
+      key: 'changed', label: 'CHANGED',
+      detail: 'Local edits not saved · Portal rev 2 · this revision was replaced',
+    });
+  });
+
+  it('keeps the accepted badge only while the saved revision still matches', () => {
+    const quote = savedQuote();
+    const accepted: Quote = { ...quote, portal: { ...quote.portal!, status: 'ACCEPTED' } };
+    expect(quoteStatus(accepted)).toEqual({ key: 'accepted', label: 'ACCEPTED', detail: 'Customer accepted · Portal rev 2' });
+  });
+
   it('shows customer acceptance with the saved revision', () => {
     const quote = savedQuote();
     const status = quoteStatus({ ...quote, portal: { ...quote.portal!, status: 'ACCEPTED', acceptedByName: 'Dana Reed' } });

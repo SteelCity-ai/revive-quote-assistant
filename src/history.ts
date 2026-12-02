@@ -293,3 +293,15 @@ export function pruneOrphanHistory(liveQuoteIds: readonly string[], storage: His
   const error = saveHistory(remaining, storage);
   return { removed: error ? 0 : removed, error };
 }
+
+/**
+ * Startup history cleanup. Only prune when the primary quote store loaded
+ * successfully: after a failed or unavailable load the live quote ids are
+ * unknown, and pruning against that empty list would erase valid history.
+ * On a load failure this makes no read and no write, preserving the stored
+ * history byte-for-byte. Genuine orphans still prune after a successful load.
+ */
+export function pruneOrphanHistoryAfterLoad(primaryLoadError: string, liveQuoteIds: readonly string[], storage: HistoryStorage = typeof localStorage === 'undefined' ? undefined as unknown as HistoryStorage : localStorage): { removed: number; error: string } {
+  if (primaryLoadError) return { removed: 0, error: '' };
+  return pruneOrphanHistory(liveQuoteIds, storage);
+}
