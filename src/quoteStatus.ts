@@ -25,9 +25,17 @@ export function quoteStatus(quote: Quote): QuoteStatus {
       : { key: 'draft', label: 'DRAFT', detail: 'Not in the portal' };
   }
   const revision = receipt.revision;
+  // A receipt is only current while the saved fingerprint matches. Check that
+  // first: editing accepted or superseded content must show unsaved changes,
+  // never a stale ACCEPTED / SUPERSEDED badge for the new local content.
+  if (portal?.fingerprint !== approvalFingerprint(quote)) {
+    const context = portal?.status === 'ACCEPTED' ? 'customer accepted this revision'
+      : portal?.status === 'SUPERSEDED' ? 'this revision was replaced'
+      : '';
+    return { key: 'changed', label: 'CHANGED', detail: `Local edits not saved · ${revisionLabel(revision)}${context ? ` · ${context}` : ''}` };
+  }
   if (portal?.status === 'ACCEPTED') return { key: 'accepted', label: 'ACCEPTED', detail: `Customer accepted · ${revisionLabel(revision)}` };
   if (portal?.status === 'SUPERSEDED') return { key: 'superseded', label: 'SUPERSEDED', detail: `${revisionLabel(revision)} was replaced — save a new revision` };
-  if (portal?.fingerprint !== approvalFingerprint(quote)) return { key: 'changed', label: 'CHANGED', detail: `Local edits not saved · ${revisionLabel(revision)}` };
   const opened = portal?.openedCount ?? 0;
   const viewed = opened > 0 ? ` · viewed ${opened} time${opened === 1 ? '' : 's'}` : '';
   return { key: 'portal', label: 'IN PORTAL', detail: `${revisionLabel(revision)}${viewed}` };

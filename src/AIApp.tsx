@@ -9,7 +9,7 @@ import {generate,fingerprint} from './ai';
 import {download,load,save} from './storage';
 import type {SavedState} from './storage';
 import {portalRequest,type PortalProject} from './portal';
-import {deleteQuoteHistory,loadQuoteHistory,mergeQuoteHistory,pruneOrphanHistory,restoreSnapshot,type QuoteSnapshot} from './history';
+import {deleteQuoteHistory,loadQuoteHistory,mergeQuoteHistory,pruneOrphanHistoryAfterLoad,restoreSnapshot,type QuoteSnapshot} from './history';
 import {duplicateQuote} from './duplicate';
 // Only the saved-quote list is needed on first paint. The intake form, pricing
 // screen and editor (which in turn pulls in history, snippets and import) load
@@ -45,7 +45,9 @@ export default function AIApp(){
   },[loaded.data.pricing]);
   useEffect(()=>{if(pristine.current){pristine.current=false;return;}if(loaded.error)return;try{save(data);setStorageError('');}catch{setStorageError('Device storage is unavailable or full. Export a backup before leaving.');}},[data,loaded.error]);
   useEffect(()=>()=>controller.current?.abort(),[]);
-  useEffect(()=>{const pruned=pruneOrphanHistory(loaded.data.quotes.map(q=>q.id));if(pruned.error)setHistoryError(pruned.error);},[]);
+  // Never prune version history when the primary quote store failed to load:
+  // its empty quote list is not evidence that the saved quotes were deleted.
+  useEffect(()=>{const pruned=pruneOrphanHistoryAfterLoad(loaded.error,loaded.data.quotes.map(q=>q.id));if(pruned.error)setHistoryError(pruned.error);},[]);
   const quote=data.quotes.find(q=>q.id===activeId);
   const refreshHistory=(id:string)=>{const h=loadQuoteHistory(id);setHistoryState(h);setHistoryError(h.error);};  useEffect(()=>{if(activeId)refreshHistory(activeId);},[activeId]);
   const update=(patch:Partial<Quote>,approval=false)=>setData(current=>({...current,quotes:current.quotes.map(q=>q.id!==activeId?q:{...q,...patch,updatedAt:new Date().toISOString(),approvedAt:approval?patch.approvedAt:undefined,acknowledged:approval?q.acknowledged:patch.acknowledged??false})}));

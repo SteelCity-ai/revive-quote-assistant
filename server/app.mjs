@@ -81,9 +81,16 @@ export function createApp({env=process.env,fetcher=fetch,generate=generateEstima
         if(!area)return json(res,422,{error:'We could not measure this roof automatically. Please call us with your measurements for a quote.'});
         const pricing={laborRate:0,markup:15,contingency:0,tax:0};
         const input=inputSchema.parse({type:'roofing',answers:{address,roofWork:work,roofSystem:String(body.roofSystem||'Other / not decided').slice(0,120),roofArea:String(area)},pricing,area});
+        // Admission is authoritative: the body read above is async, so recheck
+        // the hourly bucket, the public slot and the global cap now. Keep the
+        // check and reservation synchronous so concurrent uploads cannot all
+        // pass an earlier check before one of them reserves.
+        const admitted=Date.now();prune(publicWindows,admitted,3600000);
+        const admittedSeen=recent(publicWindows,identity,admitted,3600000);
+        if(admittedSeen.length>=3)return json(res,429,{error:'Too many instant estimates from this address this hour. Please call us instead.'});
         if(slots.public)return json(res,429,{error:'An estimate is being prepared. Please retry in a moment.'});
-        if(globalRecent(now)>=globalCap)return json(res,429,{error:'The estimate service is busy right now. Please call us instead.'});
-        slots.public=true;publicWindows.set(identity,[...seen,now]);globalTimes.push(now);
+        if(globalRecent(admitted)>=globalCap)return json(res,429,{error:'The estimate service is busy right now. Please call us instead.'});
+        slots.public=true;publicWindows.set(identity,[...admittedSeen,admitted]);globalTimes.push(admitted);
         const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),240000);
         try{
           const report=await generate(input,{apiKey:env.OPENAI_API_KEY,baseUrl:env.OPENAI_BASE_URL||'https://api.openai.com/v1',model:env.OPENAI_MODEL||'gpt-4.1',estimateModel:env.OPENAI_ESTIMATE_MODEL||'gpt-5.4-mini-2026-03-17',signal:controller.signal});
@@ -112,8 +119,15 @@ export function createApp({env=process.env,fetcher=fetch,generate=generateEstima
         let bytes=0;const chunks=[];for await(const chunk of req){bytes+=chunk.length;if(bytes>100000)return json(res,413,{error:'Job details are too large. Please shorten the notes.'});chunks.push(chunk);}
         let input;try{input=inputSchema.parse(JSON.parse(Buffer.concat(chunks).toString()));}catch{return json(res,400,{error:'Some job information is invalid. Check the answers and pricing settings.'});}
         if(typeof input.answers.address!=='string'||!input.answers.address.trim())return json(res,400,{error:'Enter the job address before requesting local research.'});
-        const seen=recent(adminWindows,identity,now,3600000);
-        slots.admin=true;adminWindows.set(identity,[...seen,now]);globalTimes.push(now);
+        // Recheck the 12/hour allowance and the admin slot after the async body
+        // read, then reserve without an await so 12 staged uploads cannot all
+        // pass the earlier checks. Admin keeps its own slot and its exception
+        // from the global cap, and still contributes to the global counter.
+        const admitted=Date.now();prune(adminWindows,admitted,3600000);
+        const admittedSeen=recent(adminWindows,identity,admitted,3600000);
+        if(admittedSeen.length>=12)return json(res,429,{error:'Your account has reached its hourly generation limit. Try again later.'});
+        if(slots.admin)return json(res,429,{error:'An estimate is already being prepared. Please wait before retrying.'});
+        slots.admin=true;adminWindows.set(identity,[...admittedSeen,admitted]);globalTimes.push(admitted);
         const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),240000);
         res.on('close',()=>{if(!res.writableEnded)controller.abort();});
         try{const estimate=await generate(input,{apiKey:env.OPENAI_API_KEY,baseUrl:env.OPENAI_BASE_URL||'http://127.0.0.1:8790/v1',model:env.OPENAI_MODEL||'gpt-4.1',estimateModel:env.OPENAI_ESTIMATE_MODEL||'gpt-5.4-mini-2026-03-17',signal:controller.signal});if(!res.destroyed)json(res,200,estimate);}
