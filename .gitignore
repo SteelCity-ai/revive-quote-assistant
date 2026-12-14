@@ -9,3 +9,6 @@ artifacts/
 desktop.ini
 production-audit.json
 *.log
+
+# link check output (see .lychee.toml)
+lychee-external-report.md

@@ -14,3 +14,36 @@ jobs:
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
       - run: docker build -t revive-quote-assistant:ci .
+      # Link check (Pilot 2, STE-1862). Internal links gate; external links are
+      # reported only. Undo: delete this step and .lychee.toml.
+      - name: Install lychee v0.24.2 (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -sSfL -o /tmp/lychee.tar.gz \
+            https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz
+          echo "73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5  /tmp/lychee.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/lychee.tar.gz -C /tmp
+          install -m 755 /tmp/lychee-x86_64-unknown-linux-musl/lychee "$HOME/.local/bin/lychee"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          lychee --version
+      - name: Internal links — docs (gate)
+        run: >-
+          lychee --config .lychee.toml --root-dir . --offline --include-fragments=anchor-only
+          README.md ARCHITECTURE.md AGENTS.md 'docs/*.md'
+      - name: Internal links — built preview output (gate)
+        run: lychee --config .lychee.toml --root-dir dist --offline --include-fragments=anchor-only 'dist/**/*.html'
+      - name: External links — report only, non-gating
+        continue-on-error: true
+        run: |
+          lychee --config .lychee.toml --root-dir . --include-fragments=anchor-only \
+            --format markdown --output lychee-external-report.md \
+            README.md ARCHITECTURE.md AGENTS.md 'docs/*.md'
+          cat lychee-external-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload link check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lychee-report
+          path: lychee-external-report.md
+          if-no-files-found: warn

@@ -1,0 +1,44 @@
+# .lychee.toml — link checking for Quote Assistant (Pilot 2, STE-1862)
+# Tool: lychee v0.24.2 (Apache-2.0, single static binary, no account, no root).
+# Docs: https://lychee.cli.rs
+#
+# Policy for the first month:
+#   * internal links (docs files, built HTML, cross-page anchors) are the gate: 0 broken required.
+#   * external links are reported but NOT gating (WAF-driven false 403s would block real work).
+#   * loopback and dev-port URLs are excluded HERE, by config, never by ignore-comments in the docs.
+#
+# Run against built output, not raw source:
+#   built preview output  ->  dist/ (vite build, then `npm run build` in CI)
+#   docs                  ->  docs/*.md
+# See .github/workflows/ci.yml for the exact invocations.
+
+# ---- request behaviour: bound the worst case so one slow host cannot hang the check ----
+# lychee v0.24.2 has no per-host timeout field; `timeout` is the per-request ceiling
+# (connect -> response finished) and applies to every host. max_retries = 1 and the
+# per-host concurrency cap keep one slow host from stalling the whole run.
+timeout = 10                # seconds per request
+max_retries = 1             # one retry, then report the failure
+retry_wait_time = 1         # seconds between retries
+max_concurrency = 16
+host_concurrency = 4        # per host, so one host cannot take every worker
+host_request_interval = "100ms"
+
+# ---- cross-page anchors ----
+include_fragments = "anchor-only"
+
+# ---- excluded classes (config, not ignore-comments) ----
+exclude_loopback = true     # 127.0.0.1, ::1, localhost and other loopback hosts
+exclude_private = true      # RFC1918 private hosts used in deployment notes
+
+exclude = [
+  # explicit loopback spellings (belt and braces with exclude_loopback)
+  '^https?://(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])([:/]|$)',
+  # dev-port class: any host on a development / preview port
+  '^https?://[^/]+:(3000|3001|4173|4182|5173|8080|8790|8888)(/|$)',
+]
+
+# ---- status handling ----
+accept = "100..=103,200..=299,429"
+
+# ---- output ----
+no_progress = true
